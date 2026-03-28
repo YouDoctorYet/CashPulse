@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./bin/*.sh)",
+      "Bash(bash:*)",
+      "Bash(cd:*)",
+      "Bash(chmod:*)",
+      "Bash(command:*)",
+      "Bash(cp:*)",
+      "Bash(find:*)",
+      "Bash(for:*)",
+      "Bash(ls:*)",
+      "Bash(mkdir:*)",
+      "Bash(netstat:*)",
+      "Bash(node:*)",
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(ps:*)",
+      "Bash(rm:*)",
+      "Bash(sleep:*)",
+      "Bash(which:*)",
+      "Bash(touch:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(grep:*)",
+      "Bash(openssl:*)"
+    ]
+  }
+}

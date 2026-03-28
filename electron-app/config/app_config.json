@@ -1,0 +1,10 @@
+{
+    "app_name": "CashPulse",
+    "default_window_width": 1280,
+    "default_window_height": 800,
+    "min_window_width": 900,
+    "min_window_height": 600,
+    "default_auto_lock_timeout_ms": 300000,
+    "default_projection_threshold": 500,
+    "hosted_backend_url": "https://localhost:3001"
+}

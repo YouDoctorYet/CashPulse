@@ -1,0 +1,5 @@
+{
+    "default_port": 3001,
+    "rate_limit_window_ms": 900000,
+    "rate_limit_max_requests": 100
+}
