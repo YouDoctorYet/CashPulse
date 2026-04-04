@@ -1,13 +1,13 @@
 const { ipcMain, shell } = require('electron');
 
-function registerAccountHandlers(database_module, credential_store, plaid_module, merchant_module, config_ref)
+function registerAccountHandlers(database_module, credential_store, plaid_module, merchant_module, config_ref, recurring_detector)
 {
     ipcMain.handle('accounts:getLinked', async function(event)
     {
         const query_result = database_module.runDatabaseQuery(
             `SELECT a.id, a.plaid_account_id, a.plaid_item_id, a.institution_name,
                     a.account_name, a.account_type, a.account_mask, a.current_balance,
-                    a.created_at, a.updated_at,
+                    a.custom_display_name, a.created_at, a.updated_at,
                     ps.last_sync_at, ps.transaction_count
                FROM accounts a
           LEFT JOIN plaid_sync_state ps ON ps.account_id = a.id
@@ -219,10 +219,59 @@ function registerAccountHandlers(database_module, credential_store, plaid_module
             return { result: 'ERROR', message: query_result['message'] };
         }
 
+        for (let i = 0; i < query_result['data'].length; i++)
+        {
+            query_result['data'][i]['normalized_merchant_name'] = merchant_module.cleanBankDescription(
+                query_result['data'][i]['normalized_merchant_name']
+            );
+        }
+
         const response_payload = {};
         response_payload['result'] = 'SUCCESS';
         response_payload['data'] = query_result['data'];
         return response_payload;
+    });
+
+    ipcMain.handle('accounts:backfillData', async function(event)
+    {
+        const backend_url = config_ref['backend_url'] || '';
+        const auth_token = config_ref['auth_token'] || '';
+
+        if (!backend_url) return { result: 'ERROR', message: 'backend_url not configured' };
+        if (!auth_token) return { result: 'ERROR', message: 'no auth token available' };
+
+        const inst_result = await plaid_module.backfillInstitutionNames(database_module, backend_url, auth_token);
+
+        const cursor_result = await plaid_module.resetSyncCursors(database_module);
+
+        const sync_result = await plaid_module.syncAllLinkedAccounts(
+            credential_store,
+            database_module,
+            merchant_module,
+            backend_url,
+            auth_token
+        );
+
+        const backfill_result = {};
+        backfill_result['result'] = 'SUCCESS';
+        backfill_result['institution_backfill'] = inst_result;
+        backfill_result['sync_result'] = sync_result;
+        return backfill_result;
+    });
+
+    ipcMain.handle('accounts:updateDisplayName', async function(event, account_id, display_name)
+    {
+        if (!account_id) return { result: 'ERROR', message: 'missing account_id parameter' };
+        if (typeof account_id != 'number') return { result: 'ERROR', message: 'account_id must be a number' };
+        if (!display_name) return { result: 'ERROR', message: 'missing display_name parameter' };
+        if (typeof display_name != 'string') return { result: 'ERROR', message: 'display_name must be a string' };
+
+        const update_result = database_module.runDatabaseExecute(
+            "UPDATE accounts SET custom_display_name = ?, updated_at = datetime('now') WHERE id = ?",
+            [display_name, account_id]
+        );
+
+        return update_result;
     });
 
     ipcMain.handle('accounts:updateAuthToken', async function(event, new_token)

@@ -118,6 +118,20 @@ async function fetchProviderBalances(access_token, backend_url, auth_token)
     return response_data;
 }
 
+async function fetchProviderLiabilities(access_token, backend_url, auth_token)
+{
+    if (!access_token) return { result: 'ERROR', message: 'missing access_token parameter' };
+    if (typeof access_token != 'string') return { result: 'ERROR', message: 'access_token must be a string' };
+    if (!backend_url) return { result: 'ERROR', message: 'missing backend_url parameter' };
+    if (!auth_token) return { result: 'ERROR', message: 'missing auth_token parameter' };
+
+    const request_body = {};
+    request_body['access_token'] = access_token;
+
+    const response_data = await makeBackendRequest(backend_url, '/plaid/getLiabilities', request_body, auth_token);
+    return response_data;
+}
+
 async function linkNewAccount(public_token, credential_store, database_module, merchant_module, backend_url, auth_token)
 {
     if (!public_token) return { result: 'ERROR', message: 'missing public_token parameter' };
@@ -142,6 +156,17 @@ async function linkNewAccount(public_token, credential_store, database_module, m
     if (balance_result['result'] != 'SUCCESS') return balance_result;
 
     const institution_id = balance_result['institution_id'] || '';
+
+    let institution_display_name = institution_id;
+    if (institution_id)
+    {
+        const inst_name_result = await fetchInstitutionName(institution_id, backend_url, auth_token);
+        if (inst_name_result['result'] == 'SUCCESS' && inst_name_result['institution_name'])
+        {
+            institution_display_name = inst_name_result['institution_name'];
+        }
+    }
+
     const inserted_accounts = [];
 
     for (const account_item of balance_result['accounts'] || [])
@@ -164,8 +189,8 @@ async function linkNewAccount(public_token, credential_store, database_module, m
         const insert_params = [
             account_item['account_id'],
             item_id,
-            institution_id,
-            account_item['name'] || account_item['official_name'] || 'Unknown Account',
+            institution_display_name,
+            account_item['official_name'] || account_item['name'] || 'Unknown Account',
             display_type,
             account_item['mask'] || '',
             account_item['current_balance'],
@@ -247,13 +272,15 @@ async function performAccountSync(item_id, credential_store, database_module, me
         const plaid_merchant = added_tx['merchant_name'] || '';
         const normalized_name = merchant_module.normalizeMerchantName(raw_name, plaid_merchant, database_module);
 
-        const category_list = added_tx['category'] || [];
-        const category_string = category_list.length > 0 ? category_list[category_list.length - 1] : '';
+        const personal_finance_cat = added_tx['personal_finance_category'] || null;
+        const legacy_category_list = added_tx['category'] || [];
+        const category_string = formatPlaidCategory(personal_finance_cat, legacy_category_list);
+        const subcategory_string = extractPlaidSubcategory(personal_finance_cat);
 
         const insert_tx_sql = `
             INSERT OR IGNORE INTO transactions
-                   (plaid_transaction_id, account_id, date, amount, raw_merchant_name, normalized_merchant_name, category, original_category, is_pending, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                   (plaid_transaction_id, account_id, date, amount, raw_merchant_name, normalized_merchant_name, category, original_category, subcategory, is_pending, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
         `;
 
         const insert_tx_params = [
@@ -265,6 +292,7 @@ async function performAccountSync(item_id, credential_store, database_module, me
             normalized_name,
             category_string,
             category_string,
+            subcategory_string,
             added_tx['pending'] ? 1 : 0
         ];
 
@@ -284,8 +312,10 @@ async function performAccountSync(item_id, credential_store, database_module, me
         const plaid_merchant = modified_tx['merchant_name'] || '';
         const normalized_name = merchant_module.normalizeMerchantName(raw_name, plaid_merchant, database_module);
 
-        const category_list = modified_tx['category'] || [];
-        const category_string = category_list.length > 0 ? category_list[category_list.length - 1] : '';
+        const personal_finance_cat_mod = modified_tx['personal_finance_category'] || null;
+        const legacy_category_list_mod = modified_tx['category'] || [];
+        const category_string = formatPlaidCategory(personal_finance_cat_mod, legacy_category_list_mod);
+        const subcategory_string = extractPlaidSubcategory(personal_finance_cat_mod);
 
         const update_tx_sql = `
             UPDATE transactions
@@ -293,8 +323,9 @@ async function performAccountSync(item_id, credential_store, database_module, me
                    amount = ?,
                    raw_merchant_name = ?,
                    normalized_merchant_name = ?,
-                   category = ?,
+                   category = CASE WHEN category != original_category THEN category ELSE ? END,
                    original_category = ?,
+                   subcategory = ?,
                    is_pending = ?,
                    updated_at = datetime('now')
              WHERE plaid_transaction_id = ?
@@ -307,6 +338,7 @@ async function performAccountSync(item_id, credential_store, database_module, me
             normalized_name,
             category_string,
             category_string,
+            subcategory_string,
             modified_tx['pending'] ? 1 : 0,
             modified_tx['transaction_id']
         ];
@@ -372,6 +404,42 @@ async function performAccountSync(item_id, credential_store, database_module, me
                 balance_account['current_balance'],
                 balance_account['account_id']
             ]);
+        }
+    }
+
+    const liabilities_result = await fetchProviderLiabilities(access_token, backend_url, auth_token);
+    if (liabilities_result['result'] == 'SUCCESS')
+    {
+        for (const liability_item of liabilities_result['credit_liabilities'] || [])
+        {
+            const local_acct_id = account_map[liability_item['account_id']];
+            if (!local_acct_id) continue;
+
+            const stmt_balance = liability_item['last_statement_balance'];
+            const stmt_date = liability_item['last_statement_issue_date'];
+            const min_payment = liability_item['minimum_payment_amount'];
+            const due_date = liability_item['next_payment_due_date'];
+
+            database_module.runDatabaseExecute(
+                `UPDATE accounts
+                    SET last_statement_balance = ?,
+                        last_statement_issue_date = ?,
+                        minimum_payment_amount = ?,
+                        next_payment_due_date = ?,
+                        updated_at = datetime('now')
+                  WHERE id = ?`,
+                [stmt_balance, stmt_date, min_payment, due_date, local_acct_id]
+            );
+
+            if (stmt_date && stmt_balance != null)
+            {
+                database_module.runDatabaseExecute(
+                    `INSERT OR REPLACE INTO statement_history
+                         (account_id, statement_balance, statement_issue_date, minimum_payment, due_date)
+                     VALUES (?, ?, ?, ?, ?)`,
+                    [local_acct_id, stmt_balance, stmt_date, min_payment, due_date]
+                );
+            }
         }
     }
 
@@ -472,6 +540,110 @@ async function unlinkAccount(account_id, credential_store, database_module)
     return unlink_result;
 }
 
+async function fetchInstitutionName(institution_id, backend_url, auth_token)
+{
+    if (!institution_id) return { result: 'ERROR', message: 'missing institution_id parameter' };
+    if (typeof institution_id != 'string') return { result: 'ERROR', message: 'institution_id must be a string' };
+    if (!backend_url) return { result: 'ERROR', message: 'missing backend_url parameter' };
+    if (!auth_token) return { result: 'ERROR', message: 'missing auth_token parameter' };
+
+    const request_body = {};
+    request_body['institution_id'] = institution_id;
+
+    const response_data = await makeBackendRequest(backend_url, '/plaid/getInstitutionName', request_body, auth_token);
+    return response_data;
+}
+
+function formatPlaidCategory(personal_finance_category, legacy_category_array)
+{
+    if (personal_finance_category && personal_finance_category['primary'])
+    {
+        const primary_raw = personal_finance_category['primary'];
+        const words = primary_raw.split('_');
+        const formatted_words = [];
+        for (const word_item of words)
+        {
+            if (word_item == 'AND') { formatted_words.push('&'); continue; }
+            const lower_word = word_item.toLowerCase();
+            const capitalized = lower_word.charAt(0).toUpperCase() + lower_word.slice(1);
+            formatted_words.push(capitalized);
+        }
+        return formatted_words.join(' ');
+    }
+
+    if (legacy_category_array && legacy_category_array.length > 0)
+    {
+        return legacy_category_array[legacy_category_array.length - 1];
+    }
+
+    return '';
+}
+
+function extractPlaidSubcategory(personal_finance_category)
+{
+    if (!personal_finance_category) return '';
+    if (!personal_finance_category['detailed']) return '';
+
+    const detailed_raw = personal_finance_category['detailed'];
+    const words = detailed_raw.split('_');
+    const formatted_words = [];
+    for (const word_item of words)
+    {
+        if (word_item == 'AND') { formatted_words.push('&'); continue; }
+        const lower_word = word_item.toLowerCase();
+        const capitalized = lower_word.charAt(0).toUpperCase() + lower_word.slice(1);
+        formatted_words.push(capitalized);
+    }
+    return formatted_words.join(' ');
+}
+
+async function backfillInstitutionNames(database_module, backend_url, auth_token)
+{
+    if (!database_module) return { result: 'ERROR', message: 'missing database_module parameter' };
+    if (!backend_url) return { result: 'ERROR', message: 'missing backend_url parameter' };
+    if (!auth_token) return { result: 'ERROR', message: 'missing auth_token parameter' };
+
+    const accounts_query = database_module.runDatabaseQuery(
+        'SELECT DISTINCT institution_name FROM accounts WHERE institution_name IS NOT NULL',
+        []
+    );
+    if (accounts_query['result'] != 'SUCCESS') return accounts_query;
+
+    let updated_count = 0;
+    for (const row_item of accounts_query['data'])
+    {
+        const current_name = row_item['institution_name'] || '';
+        if (!current_name.startsWith('ins_')) continue;
+
+        const inst_result = await fetchInstitutionName(current_name, backend_url, auth_token);
+        if (inst_result['result'] != 'SUCCESS') continue;
+        if (!inst_result['institution_name']) continue;
+
+        database_module.runDatabaseExecute(
+            'UPDATE accounts SET institution_name = ?, updated_at = datetime(\'now\') WHERE institution_name = ?',
+            [inst_result['institution_name'], current_name]
+        );
+        updated_count = updated_count + 1;
+    }
+
+    const backfill_result = {};
+    backfill_result['result'] = 'SUCCESS';
+    backfill_result['updated_institutions'] = updated_count;
+    return backfill_result;
+}
+
+async function resetSyncCursors(database_module)
+{
+    if (!database_module) return { result: 'ERROR', message: 'missing database_module parameter' };
+
+    database_module.runDatabaseExecute(
+        "UPDATE plaid_sync_state SET sync_cursor = '', updated_at = datetime('now')",
+        []
+    );
+
+    return { result: 'SUCCESS' };
+}
+
 async function createHostedLinkToken(user_id, backend_url, auth_token)
 {
     if (!user_id) return { result: 'ERROR', message: 'missing user_id parameter' };
@@ -505,11 +677,17 @@ module.exports = {
     exchangeProviderToken: exchangeProviderToken,
     fetchProviderTransactions: fetchProviderTransactions,
     fetchProviderBalances: fetchProviderBalances,
+    fetchProviderLiabilities: fetchProviderLiabilities,
     linkNewAccount: linkNewAccount,
     performAccountSync: performAccountSync,
     syncAllLinkedAccounts: syncAllLinkedAccounts,
     unlinkAccount: unlinkAccount,
     makeBackendRequest: makeBackendRequest,
     createHostedLinkToken: createHostedLinkToken,
-    pollHostedLinkSession: pollHostedLinkSession
+    pollHostedLinkSession: pollHostedLinkSession,
+    fetchInstitutionName: fetchInstitutionName,
+    backfillInstitutionNames: backfillInstitutionNames,
+    resetSyncCursors: resetSyncCursors,
+    formatPlaidCategory: formatPlaidCategory,
+    extractPlaidSubcategory: extractPlaidSubcategory
 };

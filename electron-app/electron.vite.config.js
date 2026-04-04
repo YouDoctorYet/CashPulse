@@ -30,7 +30,6 @@ function copyMainProcessModules()
 {
   return {
     name: 'copy-main-process-modules',
-    apply: 'build',
     closeBundle: function()
     {
       const project_root = path.resolve(__dirname);

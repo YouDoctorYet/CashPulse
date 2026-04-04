@@ -12,6 +12,7 @@ hosted-backend/node_modules/
 electron-app/build/
 electron-app/dist/
 electron-app/out/
+electron-app/src/renderer/out/
 *.dmg
 *.exe
 *.AppImage

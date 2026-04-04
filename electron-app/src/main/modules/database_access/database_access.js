@@ -120,6 +120,78 @@ const MIGRATION_LIST = [
             `CREATE UNIQUE INDEX IF NOT EXISTS idx_recurring_patterns_key
                  ON recurring_patterns(pattern_type, account_id, description)`
         ]
+    },
+    {
+        version: 5,
+        description: 'add subcategory column and custom display name for accounts',
+        statements: [
+            `ALTER TABLE transactions ADD COLUMN subcategory TEXT DEFAULT ''`,
+            `ALTER TABLE accounts ADD COLUMN custom_display_name TEXT DEFAULT ''`
+        ]
+    },
+    {
+        version: 6,
+        description: 'manual entries table for income, recurring expenses, and one-time payments',
+        statements: [
+            `CREATE TABLE IF NOT EXISTS manual_entries (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 entry_type TEXT NOT NULL,
+                 description TEXT NOT NULL,
+                 amount REAL NOT NULL,
+                 frequency TEXT NOT NULL,
+                 day_of_month INTEGER,
+                 day_of_week INTEGER,
+                 anchor_date TEXT,
+                 start_date TEXT,
+                 end_date TEXT,
+                 source_account_id INTEGER,
+                 linked_cc_account_id INTEGER,
+                 is_active INTEGER DEFAULT 1,
+                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 FOREIGN KEY (source_account_id) REFERENCES accounts(id),
+                 FOREIGN KEY (linked_cc_account_id) REFERENCES accounts(id)
+             )`
+        ]
+    },
+    {
+        version: 7,
+        description: 'credit card statement history and liability fields',
+        statements: [
+            `ALTER TABLE accounts ADD COLUMN last_statement_balance REAL DEFAULT NULL`,
+            `ALTER TABLE accounts ADD COLUMN last_statement_issue_date TEXT DEFAULT NULL`,
+            `ALTER TABLE accounts ADD COLUMN minimum_payment_amount REAL DEFAULT NULL`,
+            `ALTER TABLE accounts ADD COLUMN next_payment_due_date TEXT DEFAULT NULL`,
+            `CREATE TABLE IF NOT EXISTS statement_history (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER NOT NULL,
+                 statement_balance REAL NOT NULL,
+                 statement_issue_date TEXT NOT NULL,
+                 minimum_payment REAL,
+                 due_date TEXT,
+                 recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 FOREIGN KEY (account_id) REFERENCES accounts(id)
+             )`,
+            `CREATE UNIQUE INDEX IF NOT EXISTS idx_statement_history_account_date
+                 ON statement_history(account_id, statement_issue_date)`
+        ]
+    },
+    {
+        version: 8,
+        description: 'event overrides for calendar event management',
+        statements: [
+            `CREATE TABLE IF NOT EXISTS event_overrides (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 source_type TEXT NOT NULL,
+                 source_id INTEGER NOT NULL,
+                 override_type TEXT NOT NULL,
+                 override_date TEXT NOT NULL,
+                 override_amount REAL,
+                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
+             )`,
+            `CREATE INDEX IF NOT EXISTS idx_event_overrides_source
+                 ON event_overrides(source_type, source_id)`
+        ]
     }
 ];
 

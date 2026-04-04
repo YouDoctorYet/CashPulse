@@ -5,17 +5,18 @@ import {
 } from "recharts";
 
 const CHART_COLORS = [
-    '#4e8cff', '#2ecc71', '#f39c12', '#e74c3c', '#9b59b6',
-    '#1abc9c', '#e67e22', '#3498db', '#e91e63', '#00bcd4',
-    '#8e44ad', '#27ae60'
+    '#6366f1', '#22c55e', '#f59e0b', '#ec4899', '#06b6d4',
+    '#a78bfa', '#fb923c', '#14b8a6', '#f43f5e', '#84cc16',
+    '#3b82f6', '#e879f9'
 ];
 
 const CHART_TOOLTIP_STYLE = {
-    backgroundColor: '#1e2a4a',
-    border: '1px solid #2a3050',
-    color: '#e0e0e0',
-    borderRadius: '6px',
-    fontSize: '13px'
+    backgroundColor: '#1a1b23',
+    border: '1px solid #35364a',
+    color: '#f0f0f4',
+    borderRadius: '10px',
+    fontSize: '13px',
+    boxShadow: '0 4px 12px rgba(0,0,0,0.45)'
 };
 
 function buildDefaultDateRange()
@@ -400,15 +401,29 @@ function SpendingDashboard()
         );
     }
 
+    let category_total_val = 0;
+    for (const cat_entry of category_chart_data)
+    {
+        category_total_val += cat_entry['value'];
+    }
+
+    let merchant_total_val = 0;
+    for (const merch_entry of merchant_chart_data)
+    {
+        merchant_total_val += merch_entry['value'];
+    }
+
     const category_legend_items = [];
     for (let li = 0; li < Math.min(category_chart_data.length, 6); li++)
     {
         const legend_entry = category_chart_data[li];
         const legend_color = CHART_COLORS[li % CHART_COLORS.length];
+        const pct_value = category_total_val > 0 ? Math.round((legend_entry['value'] / category_total_val) * 100) : 0;
         category_legend_items.push(
             <div key={'cat-legend-' + li} className="legend-item" onClick={function() { handleCategorySliceClick(legend_entry); }}>
                 <span className="legend-dot" style={{ backgroundColor: legend_color }}></span>
                 <span className="legend-name">{legend_entry['name']}</span>
+                <span className="legend-pct">{pct_value}%</span>
                 <span className="legend-amount">{formatCurrencyAmount(legend_entry['value'])}</span>
             </div>
         );
@@ -419,10 +434,12 @@ function SpendingDashboard()
     {
         const legend_entry = merchant_chart_data[li];
         const legend_color = CHART_COLORS[li % CHART_COLORS.length];
+        const pct_value = merchant_total_val > 0 ? Math.round((legend_entry['value'] / merchant_total_val) * 100) : 0;
         merchant_legend_items.push(
             <div key={'merch-legend-' + li} className="legend-item" onClick={function() { handleMerchantSliceClick(legend_entry); }}>
                 <span className="legend-dot" style={{ backgroundColor: legend_color }}></span>
                 <span className="legend-name">{legend_entry['name']}</span>
+                <span className="legend-pct">{pct_value}%</span>
                 <span className="legend-amount">{formatCurrencyAmount(legend_entry['value'])}</span>
             </div>
         );
@@ -497,7 +514,7 @@ function SpendingDashboard()
                 <td className="tx-col-date">{formatDateDisplay(tx_item['date'])}</td>
                 <td className="tx-col-merchant">{merchant_cell}</td>
                 <td className="tx-col-category">{category_cell}</td>
-                <td className="tx-col-amount">{formatCurrencyAmount(tx_item['amount'])}</td>
+                <td className={'tx-col-amount ' + (tx_item['amount'] < 0 ? 'tx-amount-credit' : 'tx-amount-debit')}>{formatCurrencyAmount(tx_item['amount'])}</td>
                 <td className="tx-col-account">{tx_item['institution_name']} — {tx_item['account_name']}</td>
             </tr>
         );
@@ -607,7 +624,11 @@ function SpendingDashboard()
                                     </Pie>
                                     <Tooltip
                                         contentStyle={CHART_TOOLTIP_STYLE}
-                                        formatter={function(value_amount) { return [formatCurrencyAmount(value_amount), 'Spending']; }}
+                                        formatter={function(value_amount, name_label, entry_props)
+                                        {
+                                            const pct = category_total_val > 0 ? ((value_amount / category_total_val) * 100).toFixed(1) : '0.0';
+                                            return [formatCurrencyAmount(value_amount) + ' (' + pct + '%)', 'Spending'];
+                                        }}
                                     />
                                 </PieChart>
                               </ResponsiveContainer>
@@ -636,7 +657,11 @@ function SpendingDashboard()
                                     </Pie>
                                     <Tooltip
                                         contentStyle={CHART_TOOLTIP_STYLE}
-                                        formatter={function(value_amount) { return [formatCurrencyAmount(value_amount), 'Spending']; }}
+                                        formatter={function(value_amount, name_label, entry_props)
+                                        {
+                                            const pct = merchant_total_val > 0 ? ((value_amount / merchant_total_val) * 100).toFixed(1) : '0.0';
+                                            return [formatCurrencyAmount(value_amount) + ' (' + pct + '%)', 'Spending'];
+                                        }}
                                     />
                                 </PieChart>
                               </ResponsiveContainer>

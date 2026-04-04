@@ -74,22 +74,23 @@ beforeAll(async function()
         ['acct-edge-001', 'item-edge-001', 'Edge Bank', 'Checking', 'checking', '9999', 50.00]
     );
 
+    const tomorrow_day = parseInt(TOMORROW.slice(8), 10);
     database_access.runDatabaseExecute(
-        `INSERT INTO recurring_patterns (pattern_type, account_id, description, typical_amount, frequency_days, last_occurrence_date, next_projected_date, is_user_override, override_amount)
-              VALUES ('recurring_expense', 1, 'Rent', 800.00, 30, ?, ?, 1, 850.00)`,
-        [TODAY, TOMORROW]
+        `INSERT INTO manual_entries (entry_type, description, amount, frequency, day_of_month, source_account_id, is_active)
+              VALUES ('expense', 'Rent', 850.00, 'monthly', ?, 1, 1)`,
+        [tomorrow_day]
     );
 
     database_access.runDatabaseExecute(
-        `INSERT INTO recurring_patterns (pattern_type, account_id, description, typical_amount, frequency_days, last_occurrence_date, next_projected_date)
-              VALUES ('paycheck', 1, 'Paycheck', 1500.00, 14, ?, ?)`,
-        [TODAY, NEXT_10]
+        `INSERT INTO manual_entries (entry_type, description, amount, frequency, anchor_date, source_account_id, is_active)
+              VALUES ('income', 'Paycheck', 1500.00, 'bi-weekly', ?, 1, 1)`,
+        [NEXT_10]
     );
 
     database_access.runDatabaseExecute(
-        `INSERT INTO recurring_patterns (pattern_type, account_id, description, typical_amount, frequency_days, last_occurrence_date, next_projected_date, is_user_override, override_day_of_month)
-              VALUES ('recurring_expense', 1, 'Utilities', 120.00, 30, ?, ?, 1, 25)`,
-        [TODAY, NEXT_30]
+        `INSERT INTO manual_entries (entry_type, description, amount, frequency, day_of_month, source_account_id, is_active)
+              VALUES ('expense', 'Utilities', 120.00, 'monthly', 25, 1, 1)`,
+        []
     );
 });
 
@@ -104,36 +105,36 @@ describe('Projection engine - edge cases', function()
     test('target date tomorrow includes an event falling on tomorrow', function()
     {
         const result = projection_engine.calculateProjection(TOMORROW, database_access);
-        const has_event = result['result'] == 'SUCCESS' && result['events'].length > 0;
-        const event_on_tomorrow = has_event && result['events'][0]['date'] == TOMORROW;
+        const has_event = result['result'] == 'SUCCESS' && result['ledger'].length > 0;
+        const event_on_tomorrow = has_event && result['ledger'][0]['date'] == TOMORROW;
         if (has_event && event_on_tomorrow) { pass_count++; writeTestLog('PASS', 'target date tomorrow includes an event falling on tomorrow'); }
-        else { fail_count++; writeTestLog('FAIL', 'target date tomorrow includes an event falling on tomorrow', JSON.stringify(result['events'])); }
+        else { fail_count++; writeTestLog('FAIL', 'target date tomorrow includes an event falling on tomorrow', JSON.stringify(result['ledger'])); }
         expect(has_event).toBe(true);
         expect(event_on_tomorrow).toBe(true);
     });
 
-    test('override_amount is used instead of typical_amount when set', function()
+    test('manual entry amount is used for projection events', function()
     {
         const result = projection_engine.calculateProjection(NEXT_30, database_access);
         const rent_events = [];
-        for (const evt of result['events'])
+        for (const evt of result['ledger'])
         {
             if (evt['description'] == 'Rent') rent_events.push(evt);
         }
         const rent_found = rent_events.length > 0;
-        const override_amount_used = rent_found && Math.abs(rent_events[0]['amount'] - 850.00) < 0.01;
+        const correct_amount = rent_found && Math.abs(Math.abs(rent_events[0]['amount']) - 850.00) < 0.01;
 
-        if (rent_found && override_amount_used) { pass_count++; writeTestLog('PASS', 'override_amount is used instead of typical_amount when set'); }
-        else { fail_count++; writeTestLog('FAIL', 'override_amount is used instead of typical_amount when set', JSON.stringify(rent_events)); }
+        if (rent_found && correct_amount) { pass_count++; writeTestLog('PASS', 'manual entry amount is used for projection events'); }
+        else { fail_count++; writeTestLog('FAIL', 'manual entry amount is used for projection events', JSON.stringify(rent_events)); }
         expect(rent_found).toBe(true);
-        expect(override_amount_used).toBe(true);
+        expect(correct_amount).toBe(true);
     });
 
-    test('override_day_of_month adjusts event to correct day', function()
+    test('day_of_month places event on correct day', function()
     {
         const result = projection_engine.calculateProjection(NEXT_60, database_access);
         const util_events = [];
-        for (const evt of result['events'])
+        for (const evt of result['ledger'])
         {
             if (evt['description'] == 'Utilities') util_events.push(evt);
         }
@@ -145,8 +146,8 @@ describe('Projection engine - edge cases', function()
             day_correct = event_day == 25;
         }
 
-        if (util_found && day_correct) { pass_count++; writeTestLog('PASS', 'override_day_of_month adjusts event to correct day'); }
-        else { fail_count++; writeTestLog('FAIL', 'override_day_of_month adjusts event to correct day', JSON.stringify(util_events)); }
+        if (util_found && day_correct) { pass_count++; writeTestLog('PASS', 'day_of_month places event on correct day'); }
+        else { fail_count++; writeTestLog('FAIL', 'day_of_month places event on correct day', JSON.stringify(util_events)); }
         expect(util_found).toBe(true);
         expect(day_correct).toBe(true);
     });
@@ -154,9 +155,13 @@ describe('Projection engine - edge cases', function()
     test('red warning triggered when balance goes negative', function()
     {
         const result = projection_engine.calculateProjection(NEXT_10, database_access);
-        const has_red = result['has_red_warning'] == true;
+        let has_red = false;
+        for (const w of result['warnings'])
+        {
+            if (w['type'] == 'red') has_red = true;
+        }
         if (has_red) { pass_count++; writeTestLog('PASS', 'red warning triggered when balance goes negative'); }
-        else { fail_count++; writeTestLog('FAIL', 'red warning triggered when balance goes negative', 'bal=' + (result['account_balances'][0] ? result['account_balances'][0]['projected_balance'] : 'n/a')); }
+        else { fail_count++; writeTestLog('FAIL', 'red warning triggered when balance goes negative', JSON.stringify(result['warnings'])); }
         expect(has_red).toBe(true);
     });
 
@@ -167,7 +172,11 @@ describe('Projection engine - edge cases', function()
             []
         );
         const result = projection_engine.calculateProjection(NEXT_60, database_access);
-        const has_yellow_or_red = result['has_yellow_warning'] == true || result['has_red_warning'] == true;
+        let has_yellow_or_red = false;
+        for (const w of result['warnings'])
+        {
+            if (w['type'] == 'yellow' || w['type'] == 'red') has_yellow_or_red = true;
+        }
 
         database_access.runDatabaseExecute(
             "UPDATE settings SET setting_value = '500' WHERE setting_key = 'projection_threshold'",
@@ -179,20 +188,20 @@ describe('Projection engine - edge cases', function()
         expect(has_yellow_or_red).toBe(true);
     });
 
-    test('multiple patterns on same account both produce events', function()
+    test('multiple entry types on same account both produce events', function()
     {
         const result = projection_engine.calculateProjection(NEXT_60, database_access);
-        const pattern_types_seen = {};
-        for (const evt of result['events'])
+        const entry_types_seen = {};
+        for (const evt of result['ledger'])
         {
-            pattern_types_seen[evt['pattern_type']] = true;
+            entry_types_seen[evt['entry_type']] = true;
         }
-        const has_paycheck = pattern_types_seen['paycheck'] == true;
-        const has_expense = pattern_types_seen['recurring_expense'] == true;
+        const has_income = entry_types_seen['income'] == true;
+        const has_expense = entry_types_seen['expense'] == true;
 
-        if (has_paycheck && has_expense) { pass_count++; writeTestLog('PASS', 'multiple patterns on same account both produce events'); }
-        else { fail_count++; writeTestLog('FAIL', 'multiple patterns on same account both produce events', JSON.stringify(pattern_types_seen)); }
-        expect(has_paycheck).toBe(true);
+        if (has_income && has_expense) { pass_count++; writeTestLog('PASS', 'multiple entry types on same account both produce events'); }
+        else { fail_count++; writeTestLog('FAIL', 'multiple entry types on same account both produce events', JSON.stringify(entry_types_seen)); }
+        expect(has_income).toBe(true);
         expect(has_expense).toBe(true);
     });
 

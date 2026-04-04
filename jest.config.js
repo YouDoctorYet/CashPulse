@@ -16,5 +16,6 @@ module.exports = {
     moduleNameMapper: {
         '^better-sqlite3-multiple-ciphers$': path.join(__dirname, 'electron-app', 'node_modules', 'better-sqlite3-multiple-ciphers')
     },
-    testTimeout: 30000
+    testTimeout: 30000,
+    maxWorkers: 1
 };

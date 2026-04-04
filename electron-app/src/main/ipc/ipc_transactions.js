@@ -1,4 +1,5 @@
 const { ipcMain } = require('electron');
+const merchant_normalizer = require('../modules/merchant_normalizer/merchant_normalizer.js');
 
 function buildSpendingFilterConditions(filter_params)
 {
@@ -80,6 +81,13 @@ function registerTransactionHandlers(database_module, merchant_module)
 
         const query_result = database_module.runDatabaseQuery(merchant_sql, filter_data['params_array']);
         if (query_result['result'] != 'SUCCESS') return { result: 'ERROR', message: query_result['message'] };
+
+        for (let i = 0; i < query_result['data'].length; i++)
+        {
+            query_result['data'][i]['merchant_name'] = merchant_normalizer.cleanBankDescription(
+                query_result['data'][i]['merchant_name']
+            );
+        }
 
         const response_payload = {};
         response_payload['result'] = 'SUCCESS';

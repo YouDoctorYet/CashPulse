@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import NavigationSidebar from "./components/NavigationSidebar.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import LockScreen from "./pages/LockScreen.jsx";
+import DashboardPage from "./pages/DashboardPage.jsx";
 import SpendingDashboard from "./pages/SpendingDashboard.jsx";
 import ProjectionCalendar from "./pages/ProjectionCalendar.jsx";
 import AccountsPage from "./pages/AccountsPage.jsx";
@@ -31,6 +32,7 @@ function App()
     const [isLocked, setIsLocked] = useState(false);
     const [syncStatus, setSyncStatus] = useState('');
     const [updateReady, setUpdateReady] = useState(false);
+    const [toastList, setToastList] = useState([]);
 
     useEffect(function()
     {
@@ -119,6 +121,48 @@ function App()
         };
     }, [authUser, isLocked]);
 
+    useEffect(function()
+    {
+        function handleToastEvent(event_data)
+        {
+            const toast_id = Date.now() + Math.random();
+            const toast_item = {};
+            toast_item['id'] = toast_id;
+            toast_item['type'] = event_data.detail['type'] || 'info';
+            toast_item['message'] = event_data.detail['message'] || '';
+
+            setToastList(function(prev_list)
+            {
+                const new_list = [];
+                for (const existing_item of prev_list)
+                {
+                    new_list.push(existing_item);
+                }
+                new_list.push(toast_item);
+                return new_list;
+            });
+
+            setTimeout(function()
+            {
+                setToastList(function(prev_list)
+                {
+                    const filtered_list = [];
+                    for (const existing_item of prev_list)
+                    {
+                        if (existing_item['id'] != toast_id)
+                        {
+                            filtered_list.push(existing_item);
+                        }
+                    }
+                    return filtered_list;
+                });
+            }, 3500);
+        }
+
+        window.addEventListener('show-toast', handleToastEvent);
+        return function() { window.removeEventListener('show-toast', handleToastEvent); };
+    }, []);
+
     async function triggerBackgroundSync()
     {
         const accounts_result = await window.api.getLinkedAccounts();
@@ -187,6 +231,16 @@ function App()
         return <LockScreen onUnlock={handleUnlock} firebaseAuth={firebase_auth} />;
     }
 
+    const toast_elements = [];
+    for (const toast_item of toastList)
+    {
+        toast_elements.push(
+            <div key={toast_item['id']} className={'toast toast-' + toast_item['type']}>
+                {toast_item['message']}
+            </div>
+        );
+    }
+
     return (
         <HashRouter>
             <div className="app-layout">
@@ -201,12 +255,13 @@ function App()
                         : null
                     }
                     {syncStatus
-                        ? <div className="sync-status-bar">{syncStatus}</div>
+                        ? <div className={'sync-status-bar' + (syncStatus.includes('Syncing') ? ' sync-active' : syncStatus.includes('failed') ? ' sync-error' : '')}>{syncStatus}</div>
                         : null
                     }
-                    <div className="app-routes">
+                    <div className="app-routes page-content">
                         <Routes>
-                            <Route path="/" element={<Navigate to="/spending" replace />} />
+                            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                            <Route path="/dashboard" element={<DashboardPage />} />
                             <Route path="/spending" element={<SpendingDashboard />} />
                             <Route path="/projection" element={<ProjectionCalendar />} />
                             <Route path="/accounts" element={<AccountsPage />} />
@@ -215,6 +270,10 @@ function App()
                     </div>
                 </div>
             </div>
+            {toast_elements.length > 0
+                ? <div className="toast-container">{toast_elements}</div>
+                : null
+            }
         </HashRouter>
     );
 }

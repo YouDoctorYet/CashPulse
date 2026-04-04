@@ -227,6 +227,7 @@ function SettingsPage()
     function showSaveConfirmation(message_text)
     {
         setSaveMessage(message_text);
+        window.dispatchEvent(new CustomEvent('show-toast', { detail: { type: 'success', message: message_text } }));
         setTimeout(function()
         {
             setSaveMessage('');
@@ -394,11 +395,11 @@ function SettingsPage()
     const current_threshold = settingsData ? parseInt(settingsData['projection_threshold'] || '500', 10) : 500;
 
     return (
-        <div>
+        <div className="settings-page">
             <h1 className="page-title">Settings</h1>
 
             {saveMessage && (
-                <div style={{ color: 'var(--color-accent-green)', marginBottom: 'var(--spacing-md)', fontSize: 'var(--font-size-sm)' }}>
+                <div className="settings-save-message">
                     {saveMessage}
                 </div>
             )}
@@ -451,10 +452,10 @@ function SettingsPage()
                     Auto-detected recurring income and expenses used for cash projections. Use "Re-detect Patterns" on the Projection Calendar page to refresh.
                 </p>
                 {patternsLoading
-                    ? <div className="card-container"><p style={{ color: 'var(--color-text-muted)' }}>Loading...</p></div>
+                    ? <div className="settings-empty-card"><p className="settings-muted-text">Loading…</p></div>
                     : patternList.length == 0
-                        ? <div className="card-container">
-                            <p style={{ color: 'var(--color-text-muted)' }}>No patterns detected. Go to the Projection Calendar and click "Re-detect Patterns" after syncing transactions.</p>
+                        ? <div className="settings-empty-card">
+                            <p className="settings-muted-text">No patterns detected. Go to the Projection Calendar and click "Re-detect Patterns" after syncing transactions.</p>
                           </div>
                         : <div className="patterns-list">
                             {buildPatternRows()}
@@ -468,10 +469,10 @@ function SettingsPage()
                     These rules rename merchants across all transactions. Edit a merchant name on the Spending Dashboard to add a rule.
                 </p>
                 {overridesLoading
-                    ? <div className="card-container"><p style={{ color: 'var(--color-text-muted)' }}>Loading...</p></div>
+                    ? <div className="settings-empty-card"><p className="settings-muted-text">Loading…</p></div>
                     : merchantOverrides.length == 0
-                        ? <div className="card-container">
-                            <p style={{ color: 'var(--color-text-muted)' }}>No merchant overrides set. Click any merchant name on the Spending Dashboard to rename it.</p>
+                        ? <div className="settings-empty-card">
+                            <p className="settings-muted-text">No merchant overrides set. Click any merchant name on the Spending Dashboard to rename it.</p>
                           </div>
                         : <div className="overrides-list">
                             {buildMerchantOverrideRows()}
@@ -485,10 +486,10 @@ function SettingsPage()
                     These rules re-categorize transactions. Edit a category on the Spending Dashboard to add a rule.
                 </p>
                 {overridesLoading
-                    ? <div className="card-container"><p style={{ color: 'var(--color-text-muted)' }}>Loading...</p></div>
+                    ? <div className="settings-empty-card"><p className="settings-muted-text">Loading…</p></div>
                     : categoryOverrides.length == 0
-                        ? <div className="card-container">
-                            <p style={{ color: 'var(--color-text-muted)' }}>No category overrides set. Click any category on the Spending Dashboard to reassign it.</p>
+                        ? <div className="settings-empty-card">
+                            <p className="settings-muted-text">No category overrides set. Click any category on the Spending Dashboard to reassign it.</p>
                           </div>
                         : <div className="overrides-list">
                             {buildCategoryOverrideRows()}

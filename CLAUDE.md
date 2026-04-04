@@ -67,7 +67,7 @@ See @claude_instructions/development-phases.md for the phased build plan. Comple
 
 ## Session Status
 
-**Last updated:** 2026-03-27
+**Last updated:** 2026-04-03 (Phase 22)
 
 ### Completed
 - Phase 1: Foundation — fully implemented
@@ -125,6 +125,195 @@ See @claude_instructions/development-phases.md for the phased build plan. Comple
   - All 19 test suites passing (U001-U013, U015, SS001-SS005, FS001, FS002): 154 tests total (FS001/FS002 skip gracefully if Playwright/Firebase env not present)
   - test_catalog.md updated
 
+- Phase 6: Data Layer Bug Fixes — fully implemented
+  - Categories now use personal_finance_category (SCREAMING_SNAKE_CASE formatted to readable text) instead of legacy "Unknown"
+  - Full transaction history via cursor reset and re-sync (backfillData IPC handler)
+  - Institution names resolved via Plaid institutionsGetById API instead of raw ins_* IDs
+  - Account display names: custom_display_name column, rename UI on AccountsPage
+  - Amount column alignment fix (centered)
+  - Database migration v5: subcategory column on transactions, custom_display_name on accounts
+  - Hosted backend: Plaid Hosted Link endpoints, poll session, getInstitutionName
+  - Rate limiter increased to 300, /shutdown and /health exempted
+- Phase 7: Manual Entry System — fully implemented
+  - Database migration v6: manual_entries table (entry_type, description, amount, frequency, day_of_month, day_of_week, anchor_date, start_date, end_date, source_account_id, linked_cc_account_id, is_active)
+  - IPC handlers: manualEntries:getAll, create, update, delete, toggleActive, getSuggestions
+  - Preload script updated with 6 new manual entry API methods
+  - ProjectionCalendar UI: tabbed interface (Calendar / Manage Entries), entry form overlay, suggestions panel, entry list with edit/pause/delete
+  - CSS styles for all me-* and proj-tab-* classes
+  - All 27 test suites passing (U001-U013, U015, U024-U030, SS001-SS006, FS001, FS002): 199 tests total
+  - test_catalog.md updated
+
+- Phase 8: Projection Engine Rebuild — fully implemented
+  - Projection engine fully rewritten to use manual_entries as primary data source
+  - New response format: accounts (display_name, starting_balance, ending_balance, flag, flag_date, flag_message), ledger (signed amounts), warnings array
+  - CC payment logic: actual balance → average of last 3 payments → fallback to manual entry amount
+  - Income-before-expense sorting on same-day events
+  - Per-account worst-flag tracking (red persists even if account recovers)
+  - Calendar flags changed to objects with warning, has_income, has_expense properties
+  - Green/red dot markers on calendar for income/expense events, warning borders
+  - Per-account flag messages displayed in projection panel
+  - All 42 test suites passing (U001-U013, U015, U024-U044, SS001-SS007, FS001, FS002): 307 tests total
+  - test_catalog.md updated
+
+- Phase 9: UI/UX Overhaul and Dashboard — fully implemented
+  - Dashboard home page: total checking balance, total CC debt, net position, next income/expense, 30-day alerts, recent transactions, per-account cards
+  - Dashboard IPC handler (ipc_dashboard.js): aggregates balances, recent transactions, 30-day projection warnings, next income/expense from projection ledger
+  - Preload script updated with getDashboardSummary method
+  - App routing: / now redirects to /dashboard (was /spending)
+  - NavigationSidebar: Dashboard added as first nav item with grid icon
+  - Color coding: dash-amount-positive (green), dash-amount-negative (red) classes applied across dashboard and spending pages
+  - Transaction table: alternating row shading, color-coded amounts (green credits, red debits)
+  - Settings sections: card-based layout with background and border
+  - Skeleton loading states: pulse animation for dashboard loading
+  - Chart improvements: pie chart tooltips with exact amounts and percentages, legend items show percentage values
+  - Responsive layout: 3 breakpoints (1100px stacks two-col, 900px collapses sidebar to icons-only, 700px stacks filters and hides account column)
+  - All 44 test suites passing (U001-U013, U015, U024-U045, SS001-SS008, FS001-FS004): 324 tests total (FS003/FS004 skip gracefully if Playwright/Firebase env not present)
+  - test_catalog.md updated
+
+- Phase 10: Fix CC Payment Amount in Projections — fully implemented
+  - Database migration v7: statement_history table, accounts table new columns (last_statement_balance, last_statement_issue_date, minimum_payment_amount, next_payment_due_date)
+  - Hosted backend: Plaid liabilities endpoint (replyToGetLiabilities) fetching statement balance data
+  - Provider abstraction: fetchProviderLiabilities function added to plaid_integration subsystem
+  - Sync flow updated: liabilities data fetched after balances, stored in accounts table and statement_history table (non-fatal on failure)
+  - determineCcPaymentAmount rewritten: never uses current_balance; priority is last_statement_balance (Actual) → statement_history average (Projected) → manual entry amount fallback (Actual)
+  - event_date parameter added to determineCcPaymentAmount to distinguish current billing cycle from future months
+  - All 51 test suites passing (U001-U013, U015, U024-U052, SS001-SS008, FS001-FS004): 358 tests total
+  - test_catalog.md updated
+
+- Phase 11: Fix Recurring Income Detection Amount — fully implemented
+  - detectPaycheckDeposits rewritten to filter out peer transfers (Zelle, Venmo, CashApp, Square Cash, Apple Cash)
+  - Amount-based clustering with 10% tolerance groups deposits by similarity, isolating paychecks from small transfers
+  - Picks the cluster with bi-weekly cadence AND largest median amount as the paycheck
+  - Uses median of last 5 amounts instead of rolling average (more robust against outliers like bonuses)
+  - New helper functions: isPeerTransfer, computeMedianAmount, groupByAmountSimilarity
+  - All 55 test suites passing (U001-U013, U015, U024-U056, SS001-SS008, FS001-FS004): 379 tests total
+  - test_catalog.md updated
+
+- Phase 12: Fix Projection Calendar Not Showing Income or Patterns — fully implemented
+  - Projection engine now uses BOTH manual entries (primary) AND auto-detected patterns (fallback)
+  - patternMatchesManualEntry function deduplicates: if a manual entry matches a detected pattern (same account, same type, amount within 15%), the pattern is skipped
+  - generateDetectedPatternEvents function converts recurring_patterns into projection events (bi-weekly and monthly)
+  - Auto-detected events labeled with source='auto-detected' and amount_type='Projected'
+  - Calendar UI updated: Source column shows "Manual · Actual" or "Auto-detected · Projected"
+  - Calendar flags now reflect events from both manual entries and detected patterns
+  - All 64 test suites passing (U001-U013, U015, U024-U064, SS001-SS009, FS001-FS004): 415 tests total
+  - test_catalog.md updated
+
+- Phase 13: Fix Entry Management Bugs and Description Cleanup — fully implemented
+  - Bug 1 (duplicate suggestions): getSuggestions handler now queries existing active manual entries and filters out any suggestion matching on entry_type + frequency + account_id + amount ±15%
+  - Bug 2 (ledger edit from calendar): Manual ledger rows now show a pencil hint icon and are clickable; handleEditFromLedger finds the entry by ID and opens the pre-filled edit form overlay (works from any tab); handleSaveEntry now recalculates the selected date's projection after saving
+  - Bug 2 (form overlay): buildEntryForm() moved to top-level render so the overlay appears over any active tab
+  - Bug 3 (description noise): cleanBankDescription() added to merchant_normalizer module — strips ID:, CO ID:, INDN:, DES: prefix, PPD/CCD/WEB suffixes, collapses spaces, title-cases all-uppercase strings
+  - Bug 3 applied to: suggestions descriptions in ipc_manual_entries getSuggestions, normalized_merchant_name in ipc_accounts getTransactions response, ledger descriptions in ipc_projection calculateProjection response, pattern descriptions in ipc_projection getPatterns response
+  - CSS: proj-ledger-row-editable and proj-ledger-edit-hint styles added for clickable ledger rows
+  - All 72 test suites passing (U001-U013, U015, U024-U072, SS001-SS009, FS001-FS004): 454 tests total
+  - test_catalog.md updated
+
+- Phase 15: Visual Redesign (UI Overhaul) — fully implemented
+  - Design system: global.css completely rewritten with neutral dark palette (#0d0e12 base), 4-level shadow system, 5-step transition tokens, base-4 spacing grid, new typography scale; legacy CSS variable aliases maintained for backward compatibility
+  - App shell: NavigationSidebar updated with BrandIcon, 18px icons, active nav left-accent bar via ::before pseudo-element, gradient sidebar background; App.jsx adds DashboardPage import, /dashboard route as default, sync-active/sync-error conditional classes on status bar, page-content entrance animation class
+  - DashboardPage: new page with AnimatedBalance count-up animation (requestAnimationFrame, cubic ease-out), data-accent attributes on summary cards for 3px top border color coding, section navigation ghost links ("View all →", "View projections →"), skeleton loading, empty state with Link Account CTA
+  - SpendingDashboard: updated CHART_COLORS to 12-color indigo-led palette, updated CHART_TOOLTIP_STYLE to use new card colors
+  - ProjectionCalendar: proj-source-badge with proj-source-auto (purple) and proj-source-manual (blue) in ledger; proj-cal-warning-red and proj-cal-warning-yellow cell classes; green dot markers for income dates; uses more complete Phase 13 version with full manual entry form, tab navigation, and edit-from-ledger
+  - AccountsPage: account-type-indicator colored bar per account type, skeleton loading, accounts-empty-state with icon, inline Rename functionality, Re-sync Full History button retained from Phase 13
+  - SettingsPage: dispatches show-toast CustomEvent for save confirmations; settings-save-message, settings-empty-card, settings-muted-text CSS classes for cleaner empty states
+  - Toast system: App.jsx listens for show-toast window events, renders .toast-container with .toast-success/.toast-error/.toast-info variants, auto-dismisses after 3.5 seconds
+  - All 74 test suites passing (U001-U013, U015, U024-U073, SS001-SS010, FS001-FS007): 476 tests total (FS005-FS007 skip gracefully without Playwright/Firebase env)
+  - test_catalog.md updated
+
+- Phase 16: Post-Launch Bug Fixes and Feature Additions — fully implemented
+  - See claude_instructions/development-phases-update4.md for full details
+  - Bug 1: Link account requires hosted backend running (operational, not code fix)
+  - Bug 2: Re-sync Full History now shows "X transactions added, Y updated" counts
+  - Bug 3: Past dates clickable on Projection Calendar — shows actual transactions and reconstructed balances
+  - Bug 4: Credit card payment detection added to recurring_detector (detectCreditCardPayments function)
+  - Implementation 1: Auto-detect patterns after account link, sync, and backfill — recurring_detector runs automatically
+  - Implementation 2: Re-detect Patterns no longer auto-saves — shows suggestions with Add/Dismiss buttons
+  - CC payments added to manualEntries:getSuggestions
+  - New preload API: saveDetectedPattern
+  - New IPC handler: projection:saveDetectedPattern
+  - All 74 test suites passing, 476 tests total
+
+- Phase 17: Fix Bilt/Transfer Double-Counting — fully implemented
+  - See claude_instructions/development-phases-update5.md for full details
+  - Recurring detector: all 4 detection queries (detectRecurringExpenses, detectLargeRecurringOutflows, detectCreditCardPayments, detectCategoryBasedRecurring) now filter to `account_type IN ('checking', 'depository')` only, excluding credit card transactions
+  - Projection engine: past-date query filters to checking/depository only
+  - Added `markInterAccountTransfers(ledger_entries)` to projection_engine — detects matching debit/credit pairs on same date across different accounts, marks as 'transfer' type
+  - Transfer detection applied to past-date ledger and calendar flags (filters out transfers from dot indicators)
+  - Spending dashboard/transaction queries remain unfiltered (all account types shown)
+  - Tests U076-U080: detection query verification, Bilt rent single-entry, CC autopay single-entry, transfer detection (6 cases), spending unfiltered verification
+  - All 81 test suites passing (U001-U013, U015, U024-U080, SS001-SS010, FS001-FS007): 514 tests total
+  - test_catalog.md updated
+
+- Phase 18: Projection Engine Rewrite — Past Mode — fully implemented
+  - See claude_instructions/development-phases-update5.md for full details
+  - Projection engine past-date branch fully rewritten with new data model
+  - New output fields: `mode: 'past'`, `anchor_date` (1st of clicked date's month)
+  - Transactions categorized as `type: 'recurring'` (matches detected pattern or manual entry) or `type: 'other'` (everything else)
+  - Recurring entries get individual ledger lines with running balance; "Other" lumped per-account with `other_details` array
+  - Starting balance reconstructed from `current_balance + SUM(plaid_amounts from anchor onwards)`
+  - Ending balance reconstructed from `current_balance + SUM(plaid_amounts after target)`
+  - Running balance chains through recurring entries; Other entry running_balance reconciles to ending_balance
+  - Added `matchesAnyManualEntry(transaction, manual_entries)` — matches by account, direction, and 20% amount tolerance
+  - Added `detectAllPatternsForPast(database_module)` — consolidates all 5 detection calls, used by past branch and calendar flags
+  - Inter-account transfer detection applied to recurring entries (transfers excluded from ledger)
+  - Credit card accounts/transactions excluded (checking/depository only)
+  - Backward compatibility: `is_past_date: true` retained for existing UI
+  - Tests U081-U087, SS011: 35 new tests covering mode/anchor, categorization, balance reconstruction, running balance math, CC exclusion, full integration
+  - All 89 test suites passing (U001-U013, U015, U024-U087, SS001-SS011, FS001-FS007): 549 tests total
+  - test_catalog.md updated
+
+- Phase 19: Projection Engine Rewrite — Future Mode — fully implemented
+  - See claude_instructions/development-phases-update5.md for full details
+  - Future-date branch updated with new output fields: `mode: 'future'`, `anchor_date` (1st of target month)
+  - All future ledger entries have `type: 'recurring'` (no "Other" category for future dates)
+  - Source labels preserved: `'manual'` (manual entries), `'manual_linked_cc'` (CC payments from manual entries), `'auto-detected'` (detected patterns)
+  - CC payment events correctly set `source: 'manual_linked_cc'` with determineCcPaymentAmount for statement-based amounts
+  - Manual entries override matching detected patterns via patternMatchesManualEntry (no double counting)
+  - Detected patterns generate projected events with `amount_type: 'Projected'`, `source: 'auto-detected'`
+  - Red flag: projected balance < $0; Yellow flag: balance < configurable threshold
+  - Per-account flag tracking with worst-flag persistence (red persists even if account recovers)
+  - Only checking/depository accounts used (CC accounts excluded from accounts list and patterns)
+  - Tests U088-U097, SS012: 39 new tests covering mode/anchor, pattern usage, dedup, amounts, occurrence count, no-expiry, red/yellow flags, anchor balance, transfer detection, CC exclusion, full integration
+  - All 100 test suites passing (U001-U013, U015, U024-U097, SS001-SS012, FS001-FS007): 588 tests total
+  - test_catalog.md updated
+
+- Phase 20: Calendar Ledger UI — Past Dates — fully implemented
+  - Projection panel split into dispatcher + buildPastPanel() + buildFuturePanel()
+  - Past panel: "Actual" badge, account cards with starting/ending/net change, recurring/other ledger rows
+  - Collapsible "Other" rows with detail expansion via otherExpandedMap state
+  - Anchor date picker for custom date range (recalculates projection from new anchor)
+  - anchor_override parameter added through engine → IPC → preload → UI pipeline
+  - CSS styles for proj-panel-header, proj-mode-badge, proj-account-card, proj-balance-grid, proj-other-row, proj-anchor-control
+  - Tests U098-U100: past mode output, Other expand/collapse, anchor override
+  - test_catalog.md updated
+
+- Phase 21: Calendar Ledger UI — Future Dates — fully implemented
+  - Future panel: "Projected" badge, account cards with flag indicators and flag messages
+  - Source badges: "Estimated" (purple) for auto-detected, "Manual" (blue) for manual/CC-linked
+  - Warning row highlighting: red for overdraw risk, yellow for low balance
+  - Warning section with per-account alert messages
+  - Tests U101-U104: future mode output, source label mapping, warning classes, no "other" type
+  - test_catalog.md updated
+
+- Phase 22: Calendar Event Management (Teams-Style) — fully implemented
+  - Database migration v8: event_overrides table (source_type, source_id, override_type, override_date, override_amount)
+  - Override engine: loadEventOverrides() and applyOverridesToEvents() in projection_engine.js
+  - 5 override types: edit_single, edit_future, skip_single, end_future, delete_all
+  - pattern_id field added to detected pattern events and ledger entries
+  - IPC handlers: createOverride (with smart routing for manual entries), deleteOverride, getOverrides, convertPatternToManualEntry
+  - Preload API: createEventOverride, deleteEventOverride, getEventOverrides, convertPatternToManualEntry
+  - Context menu UI: Teams-style menu on event click with edit/delete/skip/convert options
+  - Edit override modal: amount input for edit_single and edit_future actions
+  - "Add Event" button on future dates (pre-fills date in entry form)
+  - Past dates remain read-only (no context menu on past events)
+  - Manual entry sync: delete_all removes entry, end_future sets end_date, edit_future updates amount
+  - Convert to manual: creates manual entry from detected pattern, suppresses pattern via delete_all override
+  - CSS: context menu overlay, menu items with hover states, danger/convert styling, edit modal
+  - Tests U105-U113, SS013: 39 new tests covering all override types, conversion, add event, sync, read-only past, full integration
+  - All 117 test suites passing (U001-U013, U015, U024-U113, SS001-SS013, FS001-FS007): 677 tests total
+  - test_catalog.md updated
+
 ### In Progress
 - Nothing
 
@@ -136,3 +325,5 @@ See @claude_instructions/development-phases.md for the phased build plan. Comple
 ### Known Issues
 - Test databases in temp/ must be deleted when migration schema changes (stale DB files cause test failures). Run `rm -rf temp/test_*` if tests fail after migration changes.
 - Icon files (icon.icns, icon.ico, icon.png) in electron-app/resources/icons/ are placeholder solid-color images. Replace with final artwork before packaging for distribution.
+- After running `npx electron-rebuild`, run `npm rebuild better-sqlite3-multiple-ciphers` in electron-app/ to restore Node.js compatibility for Jest tests (electron-rebuild targets Electron's Node version).
+- Hosted backend must be running (`bash bin/backend_start.sh`) before using account linking, sync, or Plaid features.

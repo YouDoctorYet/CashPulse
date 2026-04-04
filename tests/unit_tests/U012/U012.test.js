@@ -74,15 +74,15 @@ beforeAll(async function()
     );
 
     database_access.runDatabaseExecute(
-        `INSERT INTO recurring_patterns (pattern_type, account_id, description, typical_amount, frequency_days, last_occurrence_date, next_projected_date)
-              VALUES ('paycheck', 1, 'Paycheck', 1500.00, 14, ?, ?)`,
-        [TODAY, PAYCHECK_NEXT]
+        `INSERT INTO manual_entries (entry_type, description, amount, frequency, anchor_date, source_account_id, is_active)
+              VALUES ('income', 'Paycheck', 1500.00, 'bi-weekly', ?, 1, 1)`,
+        [PAYCHECK_NEXT]
     );
 
     database_access.runDatabaseExecute(
-        `INSERT INTO recurring_patterns (pattern_type, account_id, description, typical_amount, frequency_days, last_occurrence_date, next_projected_date)
-              VALUES ('recurring_expense', 1, 'Rent', 800.00, 30, ?, ?)`,
-        [TODAY, EXPENSE_NEXT]
+        `INSERT INTO manual_entries (entry_type, description, amount, frequency, day_of_month, source_account_id, is_active)
+              VALUES ('expense', 'Rent', 800.00, 'monthly', ?, 1, 1)`,
+        [parseInt(EXPENSE_NEXT.slice(8), 10)]
     );
 });
 
@@ -107,9 +107,9 @@ describe('Projection engine - balance calculation', function()
     {
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
         const paycheck_events = [];
-        for (const evt of result['events'])
+        for (const evt of result['ledger'])
         {
-            if (evt['pattern_type'] == 'paycheck') paycheck_events.push(evt);
+            if (evt['entry_type'] == 'income') paycheck_events.push(evt);
         }
         const has_paychecks = paycheck_events.length >= 2;
         if (has_paychecks) { pass_count++; writeTestLog('PASS', 'projection generates paycheck events'); }
@@ -121,9 +121,9 @@ describe('Projection engine - balance calculation', function()
     {
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
         const expense_events = [];
-        for (const evt of result['events'])
+        for (const evt of result['ledger'])
         {
-            if (evt['pattern_type'] == 'recurring_expense') expense_events.push(evt);
+            if (evt['entry_type'] == 'expense') expense_events.push(evt);
         }
         const has_expenses = expense_events.length >= 1;
         if (has_expenses) { pass_count++; writeTestLog('PASS', 'projection generates expense events'); }
@@ -136,9 +136,9 @@ describe('Projection engine - balance calculation', function()
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
         let prev_balance = 2000.00;
         let paycheck_increased_balance = false;
-        for (const evt of result['events'])
+        for (const evt of result['ledger'])
         {
-            if (evt['pattern_type'] == 'paycheck')
+            if (evt['entry_type'] == 'income')
             {
                 if (evt['running_balance'] > prev_balance)
                 {
@@ -157,11 +157,11 @@ describe('Projection engine - balance calculation', function()
     {
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
         let found_decrease = false;
-        for (let i = 1; i < result['events'].length; i++)
+        for (let i = 1; i < result['ledger'].length; i++)
         {
-            const prev = result['events'][i - 1];
-            const curr = result['events'][i];
-            if (curr['pattern_type'] == 'recurring_expense' && curr['account_id'] == prev['account_id'])
+            const prev = result['ledger'][i - 1];
+            const curr = result['ledger'][i];
+            if (curr['entry_type'] == 'expense' && curr['account_id'] == prev['account_id'])
             {
                 if (curr['running_balance'] < prev['running_balance'])
                 {
@@ -179,7 +179,7 @@ describe('Projection engine - balance calculation', function()
     {
         const past_date = advanceDateByDays(TODAY, -10);
         const result = projection_engine.calculateProjection(past_date, database_access);
-        const is_empty = result['result'] == 'SUCCESS' && result['events'].length == 0;
+        const is_empty = result['result'] == 'SUCCESS' && result['ledger'].length == 0;
         if (is_empty) { pass_count++; writeTestLog('PASS', 'calculateProjection returns empty result for past target date'); }
         else { fail_count++; writeTestLog('FAIL', 'calculateProjection returns empty result for past target date', JSON.stringify(result)); }
         expect(is_empty).toBe(true);
@@ -188,40 +188,40 @@ describe('Projection engine - balance calculation', function()
     test('calculateProjection returns empty result for today target date', function()
     {
         const result = projection_engine.calculateProjection(TODAY, database_access);
-        const is_empty = result['result'] == 'SUCCESS' && result['events'].length == 0;
+        const is_empty = result['result'] == 'SUCCESS' && result['ledger'].length == 0;
         if (is_empty) { pass_count++; writeTestLog('PASS', 'calculateProjection returns empty result for today target date'); }
         else { fail_count++; writeTestLog('FAIL', 'calculateProjection returns empty result for today target date', JSON.stringify(result)); }
         expect(is_empty).toBe(true);
     });
 
-    test('projection includes projected_balance in account_balances', function()
+    test('projection includes ending_balance in accounts summary', function()
     {
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
-        const has_balance_summary = result['account_balances'].length > 0
-            && result['account_balances'][0]['projected_balance'] !== undefined;
+        const has_balance_summary = result['accounts'].length > 0
+            && result['accounts'][0]['ending_balance'] !== undefined;
         const projected_differs_from_current = has_balance_summary
-            && result['account_balances'][0]['projected_balance'] != result['account_balances'][0]['current_balance'];
+            && result['accounts'][0]['ending_balance'] != result['accounts'][0]['starting_balance'];
 
-        if (has_balance_summary && projected_differs_from_current) { pass_count++; writeTestLog('PASS', 'projection includes projected_balance in account_balances'); }
-        else { fail_count++; writeTestLog('FAIL', 'projection includes projected_balance in account_balances', JSON.stringify(result['account_balances'])); }
+        if (has_balance_summary && projected_differs_from_current) { pass_count++; writeTestLog('PASS', 'projection includes ending_balance in accounts summary'); }
+        else { fail_count++; writeTestLog('FAIL', 'projection includes ending_balance in accounts summary', JSON.stringify(result['accounts'])); }
         expect(has_balance_summary).toBe(true);
         expect(projected_differs_from_current).toBe(true);
     });
 
-    test('all events are labeled Projected', function()
+    test('all events have an amount_type label', function()
     {
         const result = projection_engine.calculateProjection(TARGET_DATE, database_access);
-        let all_projected = true;
-        for (const evt of result['events'])
+        let all_labeled = true;
+        for (const evt of result['ledger'])
         {
-            if (evt['label'] != 'Projected')
+            if (!evt['amount_type'])
             {
-                all_projected = false;
+                all_labeled = false;
                 break;
             }
         }
-        if (all_projected) { pass_count++; writeTestLog('PASS', 'all events are labeled Projected'); }
-        else { fail_count++; writeTestLog('FAIL', 'all events are labeled Projected'); }
-        expect(all_projected).toBe(true);
+        if (all_labeled) { pass_count++; writeTestLog('PASS', 'all events have an amount_type label'); }
+        else { fail_count++; writeTestLog('FAIL', 'all events have an amount_type label'); }
+        expect(all_labeled).toBe(true);
     });
 });

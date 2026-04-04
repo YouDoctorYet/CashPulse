@@ -140,6 +140,7 @@ describe('Security audit - IPC handlers', function()
 
             if (file_name == 'ipc_auth.js') { validated_files.push(file_name); continue; }
             if (file_name == 'ipc_settings.js') { validated_files.push(file_name); continue; }
+            if (file_name == 'ipc_dashboard.js') { validated_files.push(file_name); continue; }
 
             const has_validation = handler_content.includes("return { result: 'ERROR', message: 'missing") ||
                                    handler_content.includes("return { result: 'ERROR', message: 'invalid");

@@ -332,6 +332,90 @@ async function replyToGetBalances(req, res)
     return res.json(response_payload);
 }
 
+async function replyToGetLiabilities(req, res)
+{
+    if (!req['validated_user_id']) return res.json({ result: 'ERROR', message: 'unauthorized' });
+    if (!req.body) return res.json({ result: 'ERROR', message: 'missing request body' });
+    if (!req.body['access_token']) return res.json({ result: 'ERROR', message: 'missing access_token parameter' });
+    if (typeof req.body['access_token'] != 'string') return res.json({ result: 'ERROR', message: 'access_token must be a string' });
+
+    const client_instance = initializePlaidClient();
+
+    const liabilities_request = {};
+    liabilities_request['access_token'] = req.body['access_token'];
+
+    let liabilities_response = null;
+    let liabilities_error = null;
+    try { liabilities_response = await client_instance.liabilitiesGet(liabilities_request); }
+    catch (e) { liabilities_error = e; }
+
+    if (liabilities_error)
+    {
+        const error_message = liabilities_error['response'] && liabilities_error['response']['data']
+            ? liabilities_error['response']['data']['error_message'] || 'plaid liabilities fetch failed'
+            : 'plaid liabilities fetch failed';
+        return res.json({ result: 'ERROR', message: error_message });
+    }
+
+    if (!liabilities_response || !liabilities_response['data']) return res.json({ result: 'ERROR', message: 'empty plaid response' });
+
+    const credit_items = liabilities_response['data']['liabilities']
+        ? liabilities_response['data']['liabilities']['credit'] || []
+        : [];
+
+    const credit_liabilities = [];
+    for (const credit_item of credit_items)
+    {
+        const liability_entry = {};
+        liability_entry['account_id'] = credit_item['account_id'] || '';
+        liability_entry['last_statement_balance'] = credit_item['last_statement_balance'] || null;
+        liability_entry['last_statement_issue_date'] = credit_item['last_statement_issue_date'] || null;
+        liability_entry['minimum_payment_amount'] = credit_item['minimum_payment_amount'] || null;
+        liability_entry['next_payment_due_date'] = credit_item['next_payment_due_date'] || null;
+        credit_liabilities.push(liability_entry);
+    }
+
+    const response_payload = {};
+    response_payload['result'] = 'SUCCESS';
+    response_payload['credit_liabilities'] = credit_liabilities;
+    return res.json(response_payload);
+}
+
+async function replyToGetInstitutionName(req, res)
+{
+    if (!req['validated_user_id']) return res.json({ result: 'ERROR', message: 'unauthorized' });
+    if (!req.body) return res.json({ result: 'ERROR', message: 'missing request body' });
+    if (!req.body['institution_id']) return res.json({ result: 'ERROR', message: 'missing institution_id parameter' });
+    if (typeof req.body['institution_id'] != 'string') return res.json({ result: 'ERROR', message: 'institution_id must be a string' });
+
+    const client_instance = initializePlaidClient();
+
+    const inst_request = {};
+    inst_request['institution_id'] = req.body['institution_id'];
+    inst_request['country_codes'] = [CountryCode.Us];
+
+    let inst_response = null;
+    let inst_error = null;
+    try { inst_response = await client_instance.institutionsGetById(inst_request); }
+    catch (e) { inst_error = e; }
+
+    if (inst_error)
+    {
+        const error_message = inst_error['response'] && inst_error['response']['data']
+            ? inst_error['response']['data']['error_message'] || 'institution lookup failed'
+            : 'institution lookup failed';
+        return res.json({ result: 'ERROR', message: error_message });
+    }
+
+    if (!inst_response || !inst_response['data']) return res.json({ result: 'ERROR', message: 'empty plaid response' });
+
+    const institution_data = inst_response['data']['institution'] || {};
+    const response_payload = {};
+    response_payload['result'] = 'SUCCESS';
+    response_payload['institution_name'] = institution_data['name'] || '';
+    return res.json(response_payload);
+}
+
 function registerPlaidEndpoints(app_instance)
 {
     app_instance.post('/plaid/createLinkToken', replyToCreateLinkToken);
@@ -340,6 +424,8 @@ function registerPlaidEndpoints(app_instance)
     app_instance.post('/plaid/exchangeToken', replyToExchangeToken);
     app_instance.post('/plaid/getTransactions', replyToGetTransactions);
     app_instance.post('/plaid/getBalances', replyToGetBalances);
+    app_instance.post('/plaid/getLiabilities', replyToGetLiabilities);
+    app_instance.post('/plaid/getInstitutionName', replyToGetInstitutionName);
 }
 
 module.exports = registerPlaidEndpoints;

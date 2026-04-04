@@ -155,9 +155,48 @@ function clearOverrideCache()
     cached_overrides = null;
 }
 
+function convertToTitleCase(text)
+{
+    const words = text.split(' ');
+    const result_words = [];
+    for (let i = 0; i < words.length; i++)
+    {
+        const word = words[i];
+        if (word.length == 0) continue;
+        result_words.push(word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+    }
+    return result_words.join(' ');
+}
+
+function cleanBankDescription(text)
+{
+    if (!text) return text;
+    if (typeof text != 'string') return text;
+
+    let cleaned = text;
+
+    cleaned = cleaned.replace(/\s*CO\s+ID:\s*\S*/gi, '');
+    cleaned = cleaned.replace(/\s*ID:\s*\S*/gi, '');
+    cleaned = cleaned.replace(/\s*INDN:\s*.*/gi, '');
+    cleaned = cleaned.replace(/\bDES:\s*/gi, '');
+    cleaned = cleaned.replace(/\s+\b(PPD|CCD|WEB)\b\s*$/gi, '');
+
+    cleaned = cleaned.replace(/\s+/g, ' ').trim();
+
+    const uppercase_count = (cleaned.match(/[A-Z]/g) || []).length;
+    const letter_count = (cleaned.match(/[A-Za-z]/g) || []).length;
+    if (letter_count > 0 && uppercase_count / letter_count > 0.5)
+    {
+        cleaned = convertToTitleCase(cleaned);
+    }
+
+    return cleaned;
+}
+
 module.exports = {
     normalizeMerchantName: normalizeMerchantName,
     storeNormalizationOverride: storeNormalizationOverride,
     loadUserOverrides: loadUserOverrides,
-    clearOverrideCache: clearOverrideCache
+    clearOverrideCache: clearOverrideCache,
+    cleanBankDescription: cleanBankDescription
 };

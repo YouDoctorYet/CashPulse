@@ -69,6 +69,14 @@ contextBridge.exposeInMainWorld('api', {
     {
         return ipcRenderer.invoke('accounts:updateAuthToken', new_token);
     },
+    backfillData: function()
+    {
+        return ipcRenderer.invoke('accounts:backfillData');
+    },
+    updateAccountDisplayName: function(account_id, display_name)
+    {
+        return ipcRenderer.invoke('accounts:updateDisplayName', account_id, display_name);
+    },
     getSpendingByCategory: function(filter_params)
     {
         return ipcRenderer.invoke('transactions:getSpendingByCategory', filter_params);
@@ -113,9 +121,9 @@ contextBridge.exposeInMainWorld('api', {
     {
         return ipcRenderer.invoke('projection:getPatterns');
     },
-    calculateProjection: function(target_date)
+    calculateProjection: function(target_date, anchor_override)
     {
-        return ipcRenderer.invoke('projection:calculateProjection', target_date);
+        return ipcRenderer.invoke('projection:calculateProjection', target_date, anchor_override || null);
     },
     getCalendarFlags: function(year, month)
     {
@@ -128,6 +136,62 @@ contextBridge.exposeInMainWorld('api', {
     deleteProjectionPattern: function(pattern_id)
     {
         return ipcRenderer.invoke('projection:deletePattern', pattern_id);
+    },
+    saveDetectedPattern: function(pattern_data)
+    {
+        return ipcRenderer.invoke('projection:saveDetectedPattern', pattern_data);
+    },
+    getManualEntries: function()
+    {
+        return ipcRenderer.invoke('manualEntries:getAll');
+    },
+    createManualEntry: function(entry_data)
+    {
+        return ipcRenderer.invoke('manualEntries:create', entry_data);
+    },
+    updateManualEntry: function(entry_id, entry_data)
+    {
+        return ipcRenderer.invoke('manualEntries:update', entry_id, entry_data);
+    },
+    deleteManualEntry: function(entry_id)
+    {
+        return ipcRenderer.invoke('manualEntries:delete', entry_id);
+    },
+    toggleManualEntry: function(entry_id)
+    {
+        return ipcRenderer.invoke('manualEntries:toggleActive', entry_id);
+    },
+    getEntrySuggestions: function()
+    {
+        return ipcRenderer.invoke('manualEntries:getSuggestions');
+    },
+    createEventOverride: function(override_data)
+    {
+        return ipcRenderer.invoke('projection:createOverride', override_data);
+    },
+    deleteEventOverride: function(override_id)
+    {
+        return ipcRenderer.invoke('projection:deleteOverride', override_id);
+    },
+    getEventOverrides: function(source_type, source_id)
+    {
+        return ipcRenderer.invoke('projection:getOverrides', source_type, source_id);
+    },
+    convertPatternToManualEntry: function(pattern_id)
+    {
+        return ipcRenderer.invoke('projection:convertPatternToManualEntry', pattern_id);
+    },
+    cleanupOrphanedOverrides: function()
+    {
+        return ipcRenderer.invoke('projection:cleanupOrphanedOverrides');
+    },
+    debugProjectionState: function()
+    {
+        return ipcRenderer.invoke('projection:debugState');
+    },
+    getDashboardSummary: function()
+    {
+        return ipcRenderer.invoke('dashboard:getSummary');
     },
     onUpdateReady: function(callback_fn)
     {

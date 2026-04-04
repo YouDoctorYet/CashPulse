@@ -99,6 +99,11 @@ function startMockPlaidBackend()
             return { result: 'SUCCESS', access_token: 'access-sandbox-ss002-token', item_id: 'item-ss002-test' };
         };
 
+        route_handlers['/plaid/getInstitutionName'] = function(body)
+        {
+            return { result: 'SUCCESS', institution_name: 'Test Bank' };
+        };
+
         route_handlers['/plaid/getBalances'] = function(body)
         {
             return { result: 'SUCCESS', accounts: mock_plaid_accounts, item_id: 'item-ss002-test', institution_id: 'ins_test_bank' };
@@ -300,8 +305,8 @@ describe('Full sync flow - link account, sync transactions, verify DB', function
 
         for (const row of query_result['data'] || [])
         {
-            if (row['account_name'] == 'My Checking' && row['current_balance'] == 3500.00) checking_balance_correct = true;
-            if (row['account_name'] == 'My Credit Card' && row['current_balance'] == 1200.00) credit_balance_correct = true;
+            if (row['account_name'] == 'Premium Checking' && row['current_balance'] == 3500.00) checking_balance_correct = true;
+            if (row['account_name'] == 'Rewards Card' && row['current_balance'] == 1200.00) credit_balance_correct = true;
         }
 
         const is_correct = checking_balance_correct && credit_balance_correct;

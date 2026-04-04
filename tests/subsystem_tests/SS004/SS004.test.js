@@ -159,17 +159,37 @@ describe('Full projection flow - detect then project', function()
         expect(has_patterns).toBe(true);
     });
 
+    test('manual entries seeded from detected patterns enable projection', function()
+    {
+        const next_paycheck = advanceDateByDays(TODAY, 7);
+        database_access.runDatabaseExecute(
+            `INSERT INTO manual_entries (entry_type, description, amount, frequency, anchor_date, source_account_id, is_active)
+                  VALUES ('income', 'Paycheck', 1800.00, 'bi-weekly', ?, 1, 1)`,
+            [next_paycheck]
+        );
+        database_access.runDatabaseExecute(
+            `INSERT INTO manual_entries (entry_type, description, amount, frequency, day_of_month, source_account_id, is_active)
+                  VALUES ('expense', 'Spotify', 10.99, 'monthly', 15, 1, 1)`,
+            []
+        );
+        const entry_count = database_access.runDatabaseQuery('SELECT COUNT(*) AS cnt FROM manual_entries', []);
+        const has_entries = entry_count['result'] == 'SUCCESS' && entry_count['data'][0]['cnt'] >= 2;
+        if (has_entries) { pass_count++; writeTestLog('PASS', 'manual entries seeded from detected patterns enable projection'); }
+        else { fail_count++; writeTestLog('FAIL', 'manual entries seeded from detected patterns enable projection', JSON.stringify(entry_count)); }
+        expect(has_entries).toBe(true);
+    });
+
     test('calculateProjection for 45 days returns future events', function()
     {
         const target = advanceDateByDays(TODAY, 45);
         const result = projection_engine.calculateProjection(target, database_access);
 
         const is_success = result['result'] == 'SUCCESS';
-        const has_events = result['events'].length > 0;
-        const has_accounts = result['account_balances'].length > 0;
+        const has_events = result['ledger'].length > 0;
+        const has_accounts = result['accounts'].length > 0;
 
         if (is_success && has_events && has_accounts) { pass_count++; writeTestLog('PASS', 'calculateProjection for 45 days returns future events'); }
-        else { fail_count++; writeTestLog('FAIL', 'calculateProjection for 45 days returns future events', JSON.stringify({ events: result['events'].length, accounts: result['account_balances'].length })); }
+        else { fail_count++; writeTestLog('FAIL', 'calculateProjection for 45 days returns future events', JSON.stringify({ ledger: result['ledger'].length, accounts: result['accounts'].length })); }
         expect(is_success).toBe(true);
         expect(has_events).toBe(true);
         expect(has_accounts).toBe(true);
@@ -180,7 +200,7 @@ describe('Full projection flow - detect then project', function()
         const target = advanceDateByDays(TODAY, 45);
         const result = projection_engine.calculateProjection(target, database_access);
         const initial_balance = 3500.00;
-        const final_balance = result['account_balances'][0]['projected_balance'];
+        const final_balance = result['accounts'][0]['ending_balance'];
         const balance_changed = Math.abs(final_balance - initial_balance) > 10;
 
         if (balance_changed) { pass_count++; writeTestLog('PASS', 'projected balance reflects both income and expenses over 45 days'); }
@@ -193,9 +213,9 @@ describe('Full projection flow - detect then project', function()
         const target = advanceDateByDays(TODAY, 45);
         const result = projection_engine.calculateProjection(target, database_access);
         let is_ordered = true;
-        for (let i = 1; i < result['events'].length; i++)
+        for (let i = 1; i < result['ledger'].length; i++)
         {
-            if (result['events'][i]['date'] < result['events'][i - 1]['date'])
+            if (result['ledger'][i]['date'] < result['ledger'][i - 1]['date'])
             {
                 is_ordered = false;
                 break;

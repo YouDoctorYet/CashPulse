@@ -14,6 +14,8 @@ const { registerAuthHandlers } = require('./ipc/ipc_auth.js');
 const registerAccountHandlers = require('./ipc/ipc_accounts.js');
 const registerTransactionHandlers = require('./ipc/ipc_transactions.js');
 const registerProjectionHandlers = require('./ipc/ipc_projection.js');
+const registerManualEntryHandlers = require('./ipc/ipc_manual_entries.js');
+const registerDashboardHandlers = require('./ipc/ipc_dashboard.js');
 
 let main_window = null;
 
@@ -101,9 +103,13 @@ function initializeApplicationServices()
     createLogEntry('STARTUP', 'Registering IPC handlers');
     registerSettingsHandlers(database_access);
     registerAuthHandlers(credential_store);
-    registerAccountHandlers(database_access, credential_store, plaid_integration, merchant_normalizer, runtime_config);
+    registerAccountHandlers(database_access, credential_store, plaid_integration, merchant_normalizer, runtime_config, recurring_detector);
     registerTransactionHandlers(database_access, merchant_normalizer);
     registerProjectionHandlers(database_access, recurring_detector, projection_engine);
+
+
+    registerManualEntryHandlers(database_access, recurring_detector);
+    registerDashboardHandlers(database_access, projection_engine);
 
     ipcMain.handle('app:restartForUpdate', function()
     {
